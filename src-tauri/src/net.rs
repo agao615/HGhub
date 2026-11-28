@@ -19,8 +19,6 @@
 //! 排查手段：环境变量 `HGHUB_PROXY=http://127.0.0.1:7897` 可强制指定代理，
 //! `net_diag` 命令会输出 DNS/HTTP/环境变量快照。
 
-use base64::engine::general_purpose::STANDARD as B64;
-use base64::Engine;
 use once_cell::sync::Lazy;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -28,7 +26,7 @@ use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 /// 默认上游（固定线路 1）。
-pub const DEFAULT_BASE: &str = "https://huangguoai.com";
+pub const DEFAULT_BASE: &str = "https://huangguodrama.io";
 
 /// 当前上游基址（不带结尾斜杠）。可在设置里切到固定线路 2 或镜像线路，运行时立即生效。
 static BASE: Lazy<RwLock<String>> = Lazy::new(|| RwLock::new(DEFAULT_BASE.to_string()));
@@ -255,70 +253,37 @@ where
     Err(last)
 }
 
-/// 业务请求：走边缘信封。
+/// 业务请求：走新版加密隧道（ECDH 握手 + AES-256-GCM，见 `tunnel.rs`）。
 pub async fn edge(
     method: &str,
     path: &str,
     body: Option<Value>,
     token: Option<&str>,
 ) -> Result<Value, String> {
-    let (encoded, ctype) = match &body {
-        Some(v) => (
-            B64.encode(serde_json::to_vec(v).map_err(|e| e.to_string())?),
-            "application/json",
-        ),
-        None => (String::new(), ""),
-    };
-    let envelope = json!({
-        "method": method,
-        "path": path,
-        "body": encoded,
-        "content_type": ctype,
-    });
-
-    let cur = base();
-    let url = format!("{cur}/api/edge/request");
-    let referer = format!("{cur}/");
-    let token = token.map(|s| s.to_string());
-
-    let value = with_retry(|client: reqwest::Client| {
-        let envelope = envelope.clone();
-        let token = token.clone();
-        let url = url.clone();
-        let referer = referer.clone();
-        async move {
-            let mut req = client
-                .post(&url)
-                .header("Accept", "application/json")
-                .header("Referer", &referer)
-                .json(&envelope);
-            if let Some(t) = token.as_deref() {
-                if !t.is_empty() {
-                    req = req.header("Authorization", format!("Bearer {t}"));
-                }
-            }
-            let resp = req.send().await.map_err(|e| err_text(&e))?;
-            let status = resp.status();
-            let text = resp.text().await.map_err(|e| err_text(&e))?;
-            if status.as_u16() == 401 || status.as_u16() == 403 {
-                return Err("401".to_string());
-            }
-            if !status.is_success() {
-                return Err(format!("HTTP {status}: {}", &text[..text.len().min(160)]));
-            }
-            if text.trim().is_empty() {
-                return Ok(Value::Null);
-            }
-            serde_json::from_str::<Value>(&text).map_err(|e| format!("{e}: {}", &text[..text.len().min(160)]))
-        }
-    })
-    .await?;
-
-    if value.is_null() {
+    let (status, raw) = crate::tunnel::request(method, path, body.as_ref(), token).await?;
+    if status == 401 || status == 403 {
+        return Err("401".to_string());
+    }
+    let text = String::from_utf8_lossy(&raw);
+    if text.trim().is_empty() {
         return Ok(Value::Null);
     }
+    let value: Value = serde_json::from_str(&text).map_err(|e| {
+        format!("{e}: {}", text.chars().take(160).collect::<String>())
+    })?;
 
-    if value.get("status").and_then(|v| v.as_i64()) == Some(1) {
+    if status >= 400 {
+        let msg = ["msg", "error"]
+            .iter()
+            .find_map(|k| value.get(*k).and_then(|v| v.as_str()))
+            .filter(|s| !s.is_empty())
+            .unwrap_or("接口返回失败");
+        return Err(msg.to_string());
+    }
+
+    let ok = value.get("status").and_then(|v| v.as_i64()) == Some(1)
+        || value.get("code").and_then(|v| v.as_i64()) == Some(200);
+    if ok {
         Ok(value.get("data").cloned().unwrap_or(Value::Null))
     } else {
         Err(value

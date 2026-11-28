@@ -1,6 +1,6 @@
 [package]
 name = "huangguo-client"
-version = "1.3.1"
+version = "1.4.0"
 description = "HGhub · 黄果短剧客户端"
 authors = ["HGhub"]
 license = "PolyForm-Noncommercial-1.0.0"
@@ -32,6 +32,11 @@ reqwest = { version = "0.12", default-features = false, features = [
 ] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
 aes = "0.8"
+aes-gcm = "0.10"
+hkdf = "0.12"
+p256 = { version = "0.13", features = ["ecdh"] }
+rand_core = { version = "0.6", features = ["getrandom"] }
+sha2 = "0.10"
 base64 = "0.22"
 percent-encoding = "2"
 once_cell = "1"

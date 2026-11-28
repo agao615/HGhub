@@ -5,6 +5,7 @@ mod mdu;
 mod net;
 mod s2048;
 mod session;
+mod tunnel;
 
 use api::Api;
 use tauri::Manager;
