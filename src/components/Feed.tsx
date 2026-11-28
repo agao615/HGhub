@@ -38,8 +38,10 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
   const store = useStore();
   const { isLiked, isFav, toggleLikeLocal, toggleFavLocal, toggleFollowLocal, muted, setMuted, volume, setVolume, toast, addHistory, user, setLoginOpen } = store;
   const isDesktop = platform !== "android";
-  /** 2048 源没有点赞/收藏/评论接口，这些入口直接不渲染 */
-  const is2048 = source === "2048";
+  /** 2048 / 麻豆源没有点赞、收藏、评论接口：入口不渲染，也不写本地观看记录 */
+  const isAlt = source === "2048" || source === "mdu";
+  const getDetail = source === "mdu" ? api.videoMdu : source === "2048" ? api.video2048 : api.video;
+  const getPlay = source === "mdu" ? api.playMdu : source === "2048" ? api.play2048 : api.play;
 
   const boxRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<VideoHandle>(null);
@@ -120,7 +122,7 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
     liveRef.current = { id: curId, ep: curEp, dur: duration, t };
     setTime(t);
     const now = Date.now();
-    if (!is2048 && duration > 0 && now - lastSaveRef.current > 5000) {
+    if (!isAlt && duration > 0 && now - lastSaveRef.current > 5000) {
       lastSaveRef.current = now;
       addHistory(curId, curEp, t, duration);
     }
@@ -173,9 +175,11 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
 
   /* 分享：复制播放链接 */
   const shareLink = () => {
-    const u = is2048
-      ? `https://2048ai.vip/media/short-dramas/${curId}/episodes/${curEp}`
-      : kind === "post" ? (posts[curId]?.video_url || meta.title) : `https://huangguoai.com/video/${curId}/`;
+    const u = source === "mdu"
+      ? "https://madouai.net/"
+      : source === "2048"
+        ? `https://2048ai.vip/media/short-dramas/${curId}/episodes/${curEp}`
+        : kind === "post" ? (posts[curId]?.video_url || meta.title) : `https://huangguoai.com/video/${curId}/`;
     navigator.clipboard?.writeText(u).then(() => toast("链接已复制", "ok")).catch(() => {});
   };
 
@@ -220,7 +224,7 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
     const need = [videoIds[index], videoIds[index + 1], videoIds[index - 1]].filter(Boolean);
     need.forEach((id) => {
       if (details[id]) return;
-      (is2048 ? api.video2048(id) : api.video(id))
+      getDetail(id)
         .then((d) => { if (alive) setDetails((m) => ({ ...m, [id]: d })); })
         .catch(() => {});
     });
@@ -245,12 +249,12 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
     if (!curId) return;
     if (playUrls[playKey]) return;
     let alive = true;
-    (is2048 ? api.play2048(curId, curEp) : api.play(curId, curEp))
+    getPlay(curId, curEp)
       .then((info) => {
         if (!alive) return;
         if (!info?.video_url) throw new Error("暂无播放地址");
         setPlayUrls((m) => ({ ...m, [playKey]: info.video_url }));
-        if (!is2048) addHistory(curId, curEp);
+        if (!isAlt) addHistory(curId, curEp);
       })
       .catch((e) => { if (alive) setErr((e as Error).message || "取播放地址失败"); });
     return () => { alive = false; };
@@ -275,7 +279,7 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
   /* 离开播放页时把最后位置落盘 */
   useEffect(() => () => {
     const s = liveRef.current;
-    if (!is2048 && s.id && s.dur) addHistory(s.id, s.ep, s.t, s.dur);
+    if (!isAlt && s.id && s.dur) addHistory(s.id, s.ep, s.t, s.dur);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -297,7 +301,7 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
         case "m": case "M": setMuted((v) => !v); break;
         case "l": case "L": onLike(); break;
         case "s": case "S": onFav(); break;
-        case "c": case "C": if (!is2048) setPanel("comments"); break;
+        case "c": case "C": if (!isAlt) setPanel("comments"); break;
         case "e": case "E": setPanel("episodes"); break;
         default: break;
       }
@@ -591,7 +595,7 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
               {!fs && !isDesktop && (
                 <div className="absolute right-3 z-20 flex flex-col items-center gap-[16px]"
                   style={{ bottom: `calc(var(--sab, 0px) + ${bottomInset + 92}px)` }}>
-                  {!is2048 && (
+                  {!isAlt && (
                     <>
                       <button onClick={onFav} className="flex flex-col items-center gap-1 pressable" aria-pressed={isFav(curId)} aria-label="收藏">
                         {isFav(curId) ? <IStarF size={27} className="hg-gold" /> : <IStar size={27} className="hg-ink hg-ov-shadow" />}
@@ -629,7 +633,7 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
 
                 {kind === "video" && (
                   <>
-                    {!is2048 && (
+                    {!isAlt && (
                       <>
                         <button onClick={onLike} className="flex flex-col items-center gap-1 pressable" aria-pressed={isLiked(curId)}>
                           <span key={heartBurst} className={heartBurst ? "a-pop" : ""}>

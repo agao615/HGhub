@@ -1,6 +1,7 @@
 mod api;
 mod lines;
 mod media;
+mod mdu;
 mod net;
 mod s2048;
 mod session;
@@ -69,6 +70,9 @@ pub fn run() {
             s2048::api_2048_feed,
             s2048::api_2048_video,
             s2048::api_2048_play,
+            mdu::api_mdu_feed,
+            mdu::api_mdu_video,
+            mdu::api_mdu_play,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

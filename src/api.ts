@@ -77,6 +77,11 @@ export const api = {
   video2048: (id: number) => call<Detail>("api_2048_video", { id }),
   play2048: (id: number, ep: number) => call<PlayInfo>("api_2048_play", { id, ep }),
 
+  /* 麻豆短剧（第三数据源）：服务端渲染页面，后端解析后形状与黄果一致 */
+  feedMdu: (page = 1, size = 20) => call<Paged<VideoCard>>("api_mdu_feed", { page, size }),
+  videoMdu: (id: number) => call<Detail>("api_mdu_video", { id }),
+  playMdu: (id: number, ep: number) => call<PlayInfo>("api_mdu_play", { id, ep }),
+
   comments: (id: number, ep: number, page = 1, size = 20) =>
     call<CommentPage>("api_comments", { id, ep, page, size }),
   commentSend: (id: number, ep: number, text: string, replyId?: number) =>

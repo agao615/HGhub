@@ -19,6 +19,7 @@ export default function Category({ wide }: { wide: boolean }) {
   const [rows, setRows] = useState<Record<string, VideoCard[]>>({});
   const [posts, setPosts] = useState<Post[]>([]);
   const [s2048, setS2048] = useState<VideoCard[]>([]);
+  const [sMdu, setSMdu] = useState<VideoCard[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -38,10 +39,13 @@ export default function Category({ wide }: { wide: boolean }) {
       try { p = (await api.posts(1, 8))?.items || []; } catch { p = []; }
       let n: VideoCard[] = [];
       try { n = (await api.feed2048(1, 8))?.items || []; } catch { n = []; }
+      let m: VideoCard[] = [];
+      try { m = (await api.feedMdu(1, 8))?.items || []; } catch { m = []; }
       if (!alive) return;
       setRows(Object.fromEntries(entries));
       setPosts(p);
       setS2048(n);
+      setSMdu(m);
       setLoading(false);
     })();
     return () => { alive = false; };
@@ -52,7 +56,7 @@ export default function Category({ wide }: { wide: boolean }) {
       <div className="shrink-0 px-4 pb-1" style={{ paddingTop: "calc(var(--sat, 0px) + 14px)" }}>
         <div className="flex items-end gap-2.5">
           <span className="text-[24px] font-bold text-on leading-none">分类</span>
-          <span className="text-[11px] text-mut pb-0.5">{CHANNELS.length + 1} 个频道 · 每周持续上新</span>
+          <span className="text-[11px] text-mut pb-0.5">{CHANNELS.length + 2} 个频道 · 每周持续上新</span>
         </div>
       </div>
 
@@ -89,6 +93,30 @@ export default function Category({ wide }: { wide: boolean }) {
                 onOpen={() => push({ kind: "feed", source: "2048", videoIds: s2048.map((x) => x.id), index: s2048.findIndex((x) => x.id === v.id), title: "2048 AI短剧" })} />
             ))}
             {!s2048.length && <div className="h-[150px] flex items-center text-[11.5px] text-dim px-1">{loading ? "加载中…" : "暂无内容"}</div>}
+          </div>
+        </section>
+
+        {/* 麻豆短剧（第三数据源，国内可直连） */}
+        <section className="mb-5 a-rise">
+          <button onClick={() => push({ kind: "channel", cate: "mdu", name: "麻豆短剧" })}
+            className="w-full flex items-center gap-2.5 px-4 mb-2.5 text-left pressable group">
+            <span className="w-[36px] h-[36px] rounded-(--r-sm) tonal flex items-center justify-center shrink-0 text-primary">
+              <IGrid size={19} strokeWidth={1.9} />
+            </span>
+            <span className="flex-1 min-w-0">
+              <span className="block text-[15.5px] font-semibold text-on leading-tight">麻豆短剧</span>
+              <span className="block text-[10.5px] text-mut mt-0.5 truncate">madouai.net · 最新更新</span>
+            </span>
+            <span className="flex items-center gap-0.5 text-[11.5px] text-mut group-hover:text-primary transition-colors">
+              全部<IChevR size={14} />
+            </span>
+          </button>
+          <div className="scroll-x flex gap-2.5 px-4 snap-x">
+            {sMdu.map((v) => (
+              <RowCard key={v.id} v={v}
+                onOpen={() => push({ kind: "feed", source: "mdu", videoIds: sMdu.map((x) => x.id), index: sMdu.findIndex((x) => x.id === v.id), title: "麻豆短剧" })} />
+            ))}
+            {!sMdu.length && <div className="h-[150px] flex items-center text-[11.5px] text-dim px-1">{loading ? "加载中…" : "暂无内容"}</div>}
           </div>
         </section>
 
@@ -175,7 +203,9 @@ export function ChannelPage({ cate, name, onBack, wide }: { cate: string; name: 
     setLoading(true);
     try {
       const next = page + 1;
-      const res = cate === "2048" ? await api.feed2048(next, 20) : await api.category(cate, next, 20);
+      const res = cate === "2048" ? await api.feed2048(next, 20)
+        : cate === "mdu" ? await api.feedMdu(next, 20)
+        : await api.category(cate, next, 20);
       setItems((prev) => {
         const seen = new Set(prev.map((x) => x.id));
         return [...prev, ...(res?.items || []).filter((x) => !seen.has(x.id))];
@@ -228,7 +258,7 @@ export function ChannelPage({ cate, name, onBack, wide }: { cate: string; name: 
       </div>
       <div className="flex-1 scroll-y px-4 pt-3 pb-8">
         {sorted.length ? (
-          <Masonry videos={sorted} wide={wide} onOpen={(v) => push({ kind: "feed", source: cate === "2048" ? "2048" : undefined, videoIds: sorted.map((x) => x.id), index: sorted.findIndex((x) => x.id === v.id), title: name })} />
+          <Masonry videos={sorted} wide={wide} onOpen={(v) => push({ kind: "feed", source: cate === "2048" ? "2048" : cate === "mdu" ? "mdu" : undefined, videoIds: sorted.map((x) => x.id), index: sorted.findIndex((x) => x.id === v.id), title: name })} />
         ) : err ? (
           <Empty icon={<IGrid size={26} />} title="加载失败" sub={err} action="重试" onAction={loadMore} />
         ) : (

@@ -330,20 +330,40 @@ pub async fn edge(
     }
 }
 
+
+/// 两个 URL 是否同 host（用于决定要不要带 Referer）。
+fn same_host(a: &str, b: &str) -> bool {
+    let host = |s: &str| url::Url::parse(s).ok().and_then(|u| u.host_str().map(str::to_string));
+    match (host(a), host(b)) {
+        (Some(x), Some(y)) => x == y,
+        _ => false,
+    }
+}
+
 /// 拉原始字节（图片 / m3u8 / 分片）。
+///
+/// 只有和当前上游同域的地址才带 Referer：麻豆、2048 的媒体 CDN 见到外站
+/// Referer 会直接 403（实测 `madoumgdj.com` 的 m3u8 与 CloudFront 分片都是），
+/// 而它们自己并不校验 Referer 有无。
 pub async fn fetch_bytes(url: &str) -> Result<(Option<String>, Vec<u8>), String> {
     let url = url.to_string();
-    let referer = format!("{}/", base());
+    let referer = {
+        let cur = base();
+        if same_host(&url, &cur) {
+            Some(format!("{cur}/"))
+        } else {
+            None
+        }
+    };
     with_retry(|client: reqwest::Client| {
         let url = url.clone();
         let referer = referer.clone();
         async move {
-            let resp = client
-                .get(&url)
-                .header("Referer", &referer)
-                .send()
-                .await
-                .map_err(|e| err_text(&e))?;
+            let mut req = client.get(&url);
+            if let Some(referer) = referer.as_deref() {
+                req = req.header("Referer", referer);
+            }
+            let resp = req.send().await.map_err(|e| err_text(&e))?;
             if !resp.status().is_success() {
                 return Err(format!("HTTP {}", resp.status()));
             }
