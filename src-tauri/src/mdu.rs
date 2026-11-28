@@ -143,7 +143,7 @@ fn parse_badge(s: &str) -> (bool, i64) {
 }
 
 fn parse_cards(html: &str) -> Vec<Value> {
-    let mut out = Vec::new();
+    let mut out: Vec<Value> = Vec::new();
     for m in CARD_RE.find_iter(html) {
         let card = m.as_str();
         let Some(href) = HREF_RE.captures(card) else {
