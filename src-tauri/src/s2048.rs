@@ -14,7 +14,8 @@ use crate::net::{client, err_text};
 use serde_json::{json, Value};
 use std::time::Duration;
 
-pub const BASE: &str = "https://2048ai.vip";
+/// 2026-11 起 `2048ai.vip` 只剩 SPA 外壳（/api/v1 也回 HTML），接口迁到这。
+pub const BASE: &str = "https://mdaiapi.2346dv1m.work";
 /// 站点默认产品线（网页端固定 productId=1）
 const PRODUCT: u32 = 1;
 /// 列表排序：最近更新
@@ -181,7 +182,13 @@ pub async fn play(id: i64, ep: u32) -> Result<Value, String> {
     if rel.is_empty() {
         return Err("该集暂无播放地址".to_string());
     }
-    let path: String = url::form_urlencoded::byte_serialize(rel.as_bytes()).collect();
+    let path: String = {
+        // 新接口的 videoUrl 是绝对地址，站点代理只收相对路径（带 host 会 502）
+        let rel = url::Url::parse(rel)
+            .map(|u| format!("{}{}", u.path(), u.query().map(|q| format!("?{q}")).unwrap_or_default()))
+            .unwrap_or_else(|_| rel.to_string());
+        url::form_urlencoded::byte_serialize(rel.as_bytes()).collect()
+    };
     Ok(json!({
         "id": id,
         "ep_num": ep,
