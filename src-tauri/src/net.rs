@@ -253,18 +253,44 @@ where
     Err(last)
 }
 
-/// 业务请求：走新版加密隧道（ECDH 握手 + AES-256-GCM，见 `tunnel.rs`）。
-pub async fn edge(
+/// 明文 REST 请求（借鉴 huangguo-0.0.1 站点解析包：站点仍开放 `/api/**` 明文接口）。
+async fn plain(
     method: &str,
     path: &str,
-    body: Option<Value>,
+    body: Option<&Value>,
     token: Option<&str>,
-) -> Result<Value, String> {
-    let (status, raw) = crate::tunnel::request(method, path, body.as_ref(), token).await?;
+) -> Result<(u16, Vec<u8>), String> {
+    let base = base();
+    let url = format!("{}{}", base, path);
+    let m = reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| e.to_string())?;
+    let mut req = client()
+        .request(m, &url)
+        .header("Accept", "application/json")
+        .header("Referer", format!("{base}/"));
+    if let Some(t) = token.filter(|t| !t.is_empty()) {
+        req = req.header("Authorization", format!("Bearer {t}"));
+    }
+    if let Some(v) = body {
+        req = req.json(v);
+    }
+    let resp = req.send().await.map_err(|e| err_text(&e))?;
+    let status = resp.status().as_u16();
+    let raw = resp.bytes().await.map_err(|e| err_text(&e))?.to_vec();
+    Ok((status, raw))
+}
+
+/// 站点业务 JSON 信封（`status` 或 `code` 字段），用来区分有效响应与劫持/HTML。
+fn is_api_json(raw: &[u8]) -> bool {
+    serde_json::from_slice::<Value>(raw)
+        .map(|v| v.get("status").is_some() || v.get("code").is_some())
+        .unwrap_or(false)
+}
+
+fn decode(status: u16, raw: &[u8]) -> Result<Value, String> {
     if status == 401 || status == 403 {
         return Err("401".to_string());
     }
-    let text = String::from_utf8_lossy(&raw);
+    let text = String::from_utf8_lossy(raw);
     if text.trim().is_empty() {
         return Ok(Value::Null);
     }
@@ -293,6 +319,29 @@ pub async fn edge(
             .unwrap_or("接口返回失败")
             .to_string())
     }
+}
+
+/// 业务请求：优先明文 REST（见 `plain`），网络失败或非业务 JSON（被劫持 / 接口被关）再回退
+/// 新版加密隧道（ECDH 握手 + AES-256-GCM，见 `tunnel.rs`）。
+pub async fn edge(
+    method: &str,
+    path: &str,
+    body: Option<Value>,
+    token: Option<&str>,
+) -> Result<Value, String> {
+    // 上游要求 POST 带 JSON 体（空体返回「播放参数无效」），与 huangguo-0.0.1 一致补 `{}`
+    let body = if method == "POST" && body.is_none() {
+        Some(json!({}))
+    } else {
+        body
+    };
+    if let Ok((status, raw)) = plain(method, path, body.as_ref(), token).await {
+        if status == 401 || status == 403 || is_api_json(&raw) {
+            return decode(status, &raw);
+        }
+    }
+    let (status, raw) = crate::tunnel::request(method, path, body.as_ref(), token).await?;
+    decode(status, &raw)
 }
 
 
@@ -356,5 +405,16 @@ mod tests {
             "{}",
             serde_json::to_string_pretty(&diagnose().await).expect("json")
         );
+    }
+
+    #[test]
+    fn api_envelope() {
+        assert!(is_api_json(br#"{"status":1,"data":{}}"#));
+        assert!(is_api_json(br#"{"code":200,"data":{}}"#));
+        assert!(!is_api_json(b"<html>"));
+        assert!(!is_api_json(b"{}"));
+        assert_eq!(decode(200, br#"{"status":1,"data":{"x":1}}"#).unwrap()["x"], 1);
+        assert_eq!(decode(200, br#"{"status":0,"msg":"bad"}"#).unwrap_err(), "bad");
+        assert_eq!(decode(401, b"").unwrap_err(), "401");
     }
 }

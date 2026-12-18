@@ -104,6 +104,8 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
   const barRef = useRef<HTMLDivElement>(null);
   const barScrub = useRef(false);
   const [barPct, setBarPct] = useState<number | null>(null);
+  /* 拖动进度条期间锁住列表滚动，避免竖向上滑/下滑触发切视频 */
+  const [barScrubbing, setBarScrubbing] = useState(false);
   const gesture = useRef<{
     x: number; y: number; startY: number; t: number; timer: number | null;
     mode: "idle" | "hold" | "scrub"; base: number; width: number;
@@ -192,6 +194,7 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
 
   /* 滚动定位 */
   const onScroll = useCallback(() => {
+    if (barScrub.current) return;
     const el = boxRef.current;
     if (!el) return;
     const h = el.clientHeight || 1;
@@ -447,6 +450,7 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
   const onBarDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
     barScrub.current = true;
+    setBarScrubbing(true);
     try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* ignore */ }
     barSeekTo(e.clientX, e.clientY);
   };
@@ -458,6 +462,7 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
   const onBarUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!barScrub.current) return;
     barScrub.current = false;
+    setBarScrubbing(false);
     e.stopPropagation();
     const pct = barPctAt(e.clientX, e.clientY);
     if (pct != null && duration) {
@@ -527,7 +532,8 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
 
       <div ref={boxRef} onScroll={onScroll}
         className="absolute inset-y-0 left-0 overflow-y-scroll no-bar snap-y snap-mandatory overscroll-y-contain"
-        style={{ right: isDesktop && panel ? 372 : 0, transition: "right .3s cubic-bezier(.2,0,0,1)" }}>
+        style={{ right: isDesktop && panel ? 372 : 0, transition: "right .3s cubic-bezier(.2,0,0,1)",
+          ...(barScrubbing ? { overflowY: "hidden", scrollSnapType: "none" } : null) }}>
         {videoIds.map((vid, i) => {
           const isActive = i === index;
           return (
