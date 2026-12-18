@@ -108,7 +108,7 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
   const [barScrubbing, setBarScrubbing] = useState(false);
   const gesture = useRef<{
     x: number; y: number; startY: number; t: number; timer: number | null;
-    mode: "idle" | "hold" | "scrub"; base: number; width: number;
+    mode: "idle" | "hold" | "scrub"; base: number; width: number; wasPlaying: boolean;
   } | null>(null);
 
   const curId = videoIds[index];
@@ -343,6 +343,7 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
     const g = {
       x: e.clientX, y: e.clientY, startY: e.clientY, t: Date.now(), base: time, width,
       mode: "idle" as "idle" | "hold" | "scrub",
+      wasPlaying: !!videoRef.current?.el() && !videoRef.current!.el()!.paused,
       timer: window.setTimeout(() => {
         const cur = gesture.current;
         if (!cur || cur.mode !== "idle") return;
@@ -415,7 +416,8 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
       if (target != null) videoRef.current?.seek(target);
       setScrub(null);
       scrubTarget.current = null;
-      if (!paused) videoRef.current?.play();
+      // 横拖开始时主动 pause 过，paused 状态已被置为 true；不能用它判断，按手势开始前状态恢复
+      if (g.wasPlaying) videoRef.current?.play();
       return;
     }
     if (Date.now() - g.t < 260) videoRef.current?.toggle();
@@ -471,6 +473,14 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
       setTime(target);
     }
     setBarPct(null);
+  };
+  /* 被系统手势/滚动打断：只取消拖动，不按未知坐标 seek */
+  const onBarCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!barScrub.current) return;
+    barScrub.current = false;
+    setBarScrubbing(false);
+    setBarPct(null);
+    e.stopPropagation();
   };
 
   const togglePip = async () => {
@@ -714,7 +724,7 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
                       详情 · 第 {curEp} 集<IChevR size={11} />
                     </button>
                     <div ref={barRef} className="mx-4 mt-2 relative" style={{ height: 14, touchAction: "none" }}
-                      onPointerDown={onBarDown} onPointerMove={onBarMove} onPointerUp={onBarUp} onPointerCancel={onBarUp}>
+                      onPointerDown={onBarDown} onPointerMove={onBarMove} onPointerUp={onBarUp} onPointerCancel={onBarCancel}>
                       <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-[2.5px] rounded-full" style={{ background: "rgba(255,255,255,.3)" }}>
                         <div className="h-full rounded-full bg-white"
                           style={{ width: `${barProgress * 100}%`, transition: barPct !== null ? "none" : "width .25s linear" }} />
@@ -817,7 +827,7 @@ export default function Feed({ videoIds, startIndex = 0, title = "", mode, kind 
       {!isDesktop && fs && (
         <div className="absolute inset-x-0 z-30 px-4" style={{ bottom: "calc(var(--sab, 0px) + 52px)", height: 22 }}>
           <div ref={barRef} className="relative h-full" style={{ touchAction: "none" }}
-            onPointerDown={onBarDown} onPointerMove={onBarMove} onPointerUp={onBarUp} onPointerCancel={onBarUp}>
+            onPointerDown={onBarDown} onPointerMove={onBarMove} onPointerUp={onBarUp} onPointerCancel={onBarCancel}>
             <div className="absolute inset-x-0 bottom-[8px] h-[2.5px] rounded-full" style={{ background: "rgba(255,255,255,.3)" }}>
               <div className="h-full rounded-full bg-white" style={{ width: `${barProgress * 100}%` }} />
             </div>

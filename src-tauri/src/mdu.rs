@@ -294,19 +294,29 @@ pub async fn detail(id: i64) -> Result<Value, String> {
     }))
 }
 
-/// 播放：直接给站点自己的 m3u8
+/// 播放：直接给站点自己的 m3u8；第 2 集起常见 402（付费锁定），提前探测给出可读提示
 pub async fn play(id: i64, ep: u32) -> Result<Value, String> {
     let slug = lookup(id)?;
     let base = slug.split('-').next().unwrap_or(&slug).to_string();
     if base.is_empty() {
         return Err("播放地址解析失败".to_string());
     }
+    let url = format!("{MEDIA}/play/{base}/{ep}.m3u8");
+    if let Err(e) = crate::net::fetch_bytes(&url).await {
+        if e.contains("402") {
+            return Err("该集需要付费/登录后观看（上游 402）".to_string());
+        }
+        if e.contains("404") {
+            return Err("该集播放地址不存在".to_string());
+        }
+        return Err(e);
+    }
     Ok(json!({
         "id": id,
         "ep_num": ep,
         "title": format!("第{ep}集"),
         "duration": 0,
-        "video_url": format!("{MEDIA}/play/{base}/{ep}.m3u8"),
+        "video_url": url,
     }))
 }
 

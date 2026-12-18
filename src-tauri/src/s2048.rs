@@ -164,7 +164,29 @@ pub async fn detail(id: i64) -> Result<Value, String> {
     }))
 }
 
-/// 播放地址：站点自己的 m3u8 代理，前端再套一层本地协议
+/// 站点播放地址规范化（对齐前端 `videoPlayback-*.js`）：
+/// `jpg/...` 相对 m3u8 走新的资源池解密网关；其它绝对地址保持原样。
+const GATEWAY: &str = "https://gwbe.jw5cqzrc.work/api/resource-pool/m3u8/decode/by/path";
+
+fn resolve_play_url(raw: &str) -> String {
+    let enc = |s: &str| -> String { url::form_urlencoded::byte_serialize(s.as_bytes()).collect() };
+    let parsed = url::Url::parse(raw).ok();
+    let n = parsed
+        .as_ref()
+        .map(|u| u.path().trim_start_matches('/').to_string())
+        .unwrap_or_else(|| raw.trim_start_matches('/').to_string());
+    let lower = n.to_ascii_lowercase();
+    if lower.starts_with("short-drama-preview/") {
+        return format!("{BASE}/api/v1/m3u8/proxy?path={}", enc(&n));
+    }
+    let img_path = lower.starts_with("jpg/") || lower.starts_with("jpd/");
+    if parsed.as_ref().map(|u| u.query().is_some()).unwrap_or(false) || (parsed.is_some() && !img_path) {
+        return raw.to_string();
+    }
+    format!("{GATEWAY}?path={}", enc(&n))
+}
+
+/// 播放地址：走站点资源池网关，前端再套一层本地协议
 pub async fn play(id: i64, ep: u32) -> Result<Value, String> {
     let d = get(&format!("/api/v1/short-dramas/{id}?productId={PRODUCT}")).await?;
     let list = d
@@ -182,13 +204,7 @@ pub async fn play(id: i64, ep: u32) -> Result<Value, String> {
     if rel.is_empty() {
         return Err("该集暂无播放地址".to_string());
     }
-    let path: String = {
-        // 新接口的 videoUrl 是绝对地址，站点代理只收相对路径（带 host 会 502）
-        let rel = url::Url::parse(rel)
-            .map(|u| format!("{}{}", u.path(), u.query().map(|q| format!("?{q}")).unwrap_or_default()))
-            .unwrap_or_else(|_| rel.to_string());
-        url::form_urlencoded::byte_serialize(rel.as_bytes()).collect()
-    };
+    let url = resolve_play_url(rel);
     Ok(json!({
         "id": id,
         "ep_num": ep,
@@ -200,7 +216,7 @@ pub async fn play(id: i64, ep: u32) -> Result<Value, String> {
             .and_then(|e| e.get("durationSec"))
             .cloned()
             .unwrap_or(json!(0)),
-        "video_url": format!("{BASE}/api/v1/m3u8/proxy?path={path}"),
+        "video_url": url,
     }))
 }
 
@@ -219,4 +235,26 @@ pub async fn api_2048_video(id: i64) -> Result<Value, String> {
 #[tauri::command]
 pub async fn api_2048_play(id: i64, ep: u32) -> Result<Value, String> {
     play(id, ep).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn play_url_uses_gateway_for_jpg() {
+        let u = resolve_play_url(
+            "https://madou.ymkizv84.work/jpg/20261216/ll/w5/g4/hf/f91e66d4cd5541329c985f3cf99c73ef.m3u8",
+        );
+        assert_eq!(
+            u,
+            "https://gwbe.jw5cqzrc.work/api/resource-pool/m3u8/decode/by/path?path=jpg%2F20261216%2Fll%2Fw5%2Fg4%2Fhf%2Ff91e66d4cd5541329c985f3cf99c73ef.m3u8"
+        );
+        assert!(resolve_play_url("/jpg/a.m3u8").starts_with(GATEWAY));
+        assert_eq!(
+            resolve_play_url("https://cdn.example.com/v/1.mp4"),
+            "https://cdn.example.com/v/1.mp4"
+        );
+        assert!(resolve_play_url("short-drama-preview/x.m3u8").contains("/api/v1/m3u8/proxy?path=short-drama-preview"));
+    }
 }
